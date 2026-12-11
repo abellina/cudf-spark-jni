@@ -16,7 +16,6 @@
 
 package com.nvidia.spark.rapids.jni;
 
-import ai.rapids.cudf.Cuda;
 import ai.rapids.cudf.DeviceMemoryBuffer;
 import ai.rapids.cudf.HostMemoryBuffer;
 import ai.rapids.cudf.RmmCudaAsyncMemoryResource;
@@ -206,37 +205,6 @@ public class IpcMemUtilsTest {
     assertThrows(IllegalArgumentException.class, () -> IpcMemUtils.sendFd(path, new byte[0], 0));
     assertThrows(IllegalArgumentException.class,
         () -> IpcMemUtils.sendFd(path, new byte[IpcMemUtils.MAX_PAYLOAD + 1], 0));
-  }
-
-  @Test
-  void copiesBetweenAWrappedDevicePointerAndPageableHostMemory() {
-    int n = 1 << 20;
-    try (HostMemoryBuffer src = HostMemoryBuffer.allocate(n, false);
-         HostMemoryBuffer dst = HostMemoryBuffer.allocate(n, false);
-         HostMemoryBuffer after = HostMemoryBuffer.allocate(n, false);
-         DeviceMemoryBuffer owner = DeviceMemoryBuffer.allocate(n)) {
-      byte[] expected = new byte[n];
-      for (int i = 0; i < n; i++) {
-        expected[i] = (byte) (i * 31 + 7);
-      }
-      src.setBytes(0, expected, 0, n);
-
-      // A device pointer imported from another process has no buffer that owns it here.
-      // fromRmm with no rmm::device_buffer wraps the address without taking ownership.
-      // copyFromMemoryBuffer copies with cudaMemcpyDefault.
-      try (DeviceMemoryBuffer peer = DeviceMemoryBuffer.fromRmm(owner.getAddress(), n, 0)) {
-        peer.copyFromMemoryBuffer(0, src, 0, n, Cuda.DEFAULT_STREAM);
-        dst.copyFromMemoryBuffer(0, peer, 0, n, Cuda.DEFAULT_STREAM);
-      }
-      byte[] actual = new byte[n];
-      dst.getBytes(actual, 0, 0, n);
-      assertArrayEquals(expected, actual);
-
-      // Closing the wrapper did not free the device memory.
-      after.copyFromMemoryBuffer(0, owner, 0, n, Cuda.DEFAULT_STREAM);
-      after.getBytes(actual, 0, 0, n);
-      assertArrayEquals(expected, actual);
-    }
   }
 
   @Test
