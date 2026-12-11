@@ -68,22 +68,23 @@ public final class IpcMemUtils {
   }
 
   /**
-   * Create an {@code AF_UNIX} {@code SOCK_SEQPACKET} socket listening at {@code path}. A stale
-   * socket at {@code path}, owned by this process's user with nothing listening on it, is removed
-   * first. Any other file at {@code path}, or a socket with a live listener, is left in place and
-   * the call fails. Permissions on the socket file are the caller's to set.
+   * Create an {@code AF_UNIX} {@code SOCK_SEQPACKET} socket listening at {@code path}. A socket
+   * at {@code path} owned by this process's user is removed first, without checking whether a
+   * process is still listening on it: the caller chooses a path no other live listener uses. Any
+   * other file at {@code path} is left in place and the call fails. Permissions on the socket file
+   * are the caller's to set.
    *
    * @param path the socket path, shorter than {@code sun_path} (108 bytes on Linux)
    * @param backlog the {@code listen} backlog
    * @return the listening socket's fd, for {@link #acceptFd} and {@link #closeFdReceiver}
-   * @throws java.io.IOException if another file or a live listener is at {@code path}, or the
-   *     socket cannot be created, bound or put in listening state
+   * @throws java.io.IOException if a file other than this user's socket is at {@code path}, or
+   *     the socket cannot be created, bound or put in listening state
    */
   public static native int listenFdReceiver(String path, int backlog);
 
   /**
-   * Close a socket from {@link #listenFdReceiver} and remove {@code path} if it is then a stale
-   * socket owned by this process's user.
+   * Close a socket from {@link #listenFdReceiver} and remove {@code path} if it is a socket owned
+   * by this process's user.
    */
   public static native void closeFdReceiver(int listenFd, String path);
 

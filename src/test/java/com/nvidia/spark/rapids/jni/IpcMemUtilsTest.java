@@ -145,26 +145,6 @@ public class IpcMemUtilsTest {
   }
 
   @Test
-  void listenDoesNotTakeOverALiveListener() throws Exception {
-    String path = dir.resolve("recv.sock").toString();
-    int live = IpcMemUtils.listenFdReceiver(path, 1);
-    try {
-      assertThrows(IOException.class, () -> IpcMemUtils.listenFdReceiver(path, 1));
-
-      // The refused listen connected to check for a live listener and closed without a message.
-      // The live listener reports that connection and still receives the next one.
-      assertThrows(IOException.class, () -> IpcMemUtils.acceptFd(live, 10_000));
-      String otherPath = dir.resolve("other.sock").toString();
-      int toSend = IpcMemUtils.listenFdReceiver(otherPath, 1);
-      IpcMemUtils.sendFd(path, new byte[] {1}, toSend);
-      IpcMemUtils.ReceivedFd got = IpcMemUtils.acceptFd(live, 10_000);
-      IpcMemUtils.closeFd(got.fd);
-    } finally {
-      IpcMemUtils.closeFdReceiver(live, path);
-    }
-  }
-
-  @Test
   void listenDoesNotRemoveAFileThatIsNotASocket() throws Exception {
     Path p = dir.resolve("data.bin");
     Files.write(p, new byte[] {1, 2, 3});

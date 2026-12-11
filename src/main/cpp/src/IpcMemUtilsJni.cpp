@@ -65,12 +65,12 @@ void throw_io(JNIEnv* env, std::string const& what, int err)
 constexpr int MAX_PAYLOAD = 4096;
 
 /**
- * Removes {@code path} if it is a stale socket: owned by this process's effective user, and with
- * nothing listening on it. A socket left by a process that exited is stale, so a listener can be
- * recreated at the path. Does nothing if nothing is at the path. Returns false, with a Java
- * exception pending, if anything else is at the path or a listener is live on it.
+ * Removes {@code path} if it is a socket owned by this process's effective user, so a listener can
+ * be created at the path. Whether a process is still listening on it is not checked. Does nothing
+ * if nothing is at the path. Returns false, with a Java exception pending, if anything else is at
+ * the path.
  */
-bool remove_stale_socket(JNIEnv* env, std::string const& path, sockaddr_un const& addr)
+bool remove_own_socket(JNIEnv* env, std::string const& path)
 {
   struct stat st;
   if (::lstat(path.c_str(), &st) < 0) {
@@ -83,29 +83,6 @@ bool remove_stale_socket(JNIEnv* env, std::string const& path, sockaddr_un const
       env,
       IO_EXCEPTION_CLASS,
       (path + " exists and is not a socket owned by this user; not removing it").c_str());
-    return false;
-  }
-
-  // A connect that succeeds reaches a live listener. ECONNREFUSED means nothing is listening.
-  // EPROTOTYPE means the socket is of another type, which no listener created here would be.
-  int probe = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
-  if (probe < 0) {
-    throw_io(env, "socket(AF_UNIX, SOCK_SEQPACKET)", errno);
-    return false;
-  }
-  int rc;
-  do {
-    rc = ::connect(probe, reinterpret_cast<sockaddr const*>(&addr), sizeof(addr));
-  } while (rc < 0 && errno == EINTR);
-  int const err = errno;
-  ::close(probe);
-  if (rc == 0) {
-    cudf::jni::throw_java_exception(
-      env, IO_EXCEPTION_CLASS, (path + " has a live listener; not removing it").c_str());
-    return false;
-  }
-  if (err != ECONNREFUSED && err != EPROTOTYPE && err != ENOENT) {
-    throw_io(env, "connect(" + path + ")", err);
     return false;
   }
   if (::unlink(path.c_str()) < 0 && errno != ENOENT) {
@@ -162,7 +139,7 @@ JNIEXPORT jint JNICALL Java_com_nvidia_spark_rapids_jni_IpcMemUtils_listenFdRece
         env, "java/lang/IllegalArgumentException", ("socket path too long: " + path).c_str());
       return -1;
     }
-    if (!remove_stale_socket(env, path, addr)) { return -1; }
+    if (!remove_own_socket(env, path)) { return -1; }
     int sock = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (sock < 0) {
       throw_io(env, "socket(AF_UNIX, SOCK_SEQPACKET)", errno);
@@ -195,13 +172,7 @@ JNIEXPORT void JNICALL Java_com_nvidia_spark_rapids_jni_IpcMemUtils_closeFdRecei
     ::close(static_cast<int>(j_listen_fd));
     std::string path;
     if (!to_string(env, j_path, path)) { return; }
-    sockaddr_un addr;
-    if (!to_sockaddr(path, addr)) {
-      cudf::jni::throw_java_exception(
-        env, "java/lang/IllegalArgumentException", ("socket path too long: " + path).c_str());
-      return;
-    }
-    remove_stale_socket(env, path, addr);
+    remove_own_socket(env, path);
   }
   JNI_CATCH(env, );
 }
